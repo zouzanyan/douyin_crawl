@@ -78,15 +78,23 @@ def download_image(url: str, filename: str, out_dir: str = ".",
 def download_album(result: AlbumResult, out_dir: str = ".",
                    force: bool = False, timeout: int = 30,
                    progress: Optional[Callable[[int, int, int], None]] = None) -> list[str]:
-    """下载图集所有原图到 <out_dir>/<title>/ 目录。
+    """下载图集所有原图到 <out_dir>/<title>/ 目录。"""
+    return download_images(result.image_urls, result.title, out_dir=out_dir,
+                           force=force, timeout=timeout, progress=progress)
+
+
+def download_images(urls: list[str], title: str, out_dir: str = ".",
+                    force: bool = False, timeout: int = 30,
+                    progress: Optional[Callable[[int, int, int], None]] = None) -> list[str]:
+    """下载一组图片到 <out_dir>/<title>/，按 01、02… 命名。
 
     progress(index, total, downloaded) 回调每张图下载过程中收到累计字节数。
     """
-    album_dir = os.path.join(out_dir, sanitize_filename(result.title) or "album")
+    album_dir = os.path.join(out_dir, sanitize_filename(title) or "album")
     os.makedirs(album_dir, exist_ok=True)
     saved: list[str] = []
-    total = len(result.image_urls)
-    for i, url in enumerate(result.image_urls, 1):
+    total = len(urls)
+    for i, url in enumerate(urls, 1):
         def per_image_cb(downloaded: int, idx: int = i) -> None:
             if progress is not None:
                 progress(idx, total, downloaded)

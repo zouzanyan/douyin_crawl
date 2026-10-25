@@ -6,6 +6,7 @@
 
 import json
 import re
+import time
 from typing import Any, Optional, Union
 
 import requests
@@ -283,14 +284,17 @@ class AlbumResult:
 # 主解析入口
 # ----------------------------------------------------------------------
 
-def parse_douyin(text: str) -> Union[ParseResult, AlbumResult]:
-    """解析抖音分享链接, 返回视频或图集信息。"""
+class _EmptySharePage(ValueError):
+    """分享页返回了壳页面（只有元信息，没有视频/图集数据），可重试。"""
+
+
+def _parse_once(text: str) -> Union[ParseResult, AlbumResult]:
     url = extract_url(text)
     aweme_id = get_aweme_id(url)
     html = fetch_share_page(aweme_id)
     data = extract_router_data(html)
     if data is None:
-        raise ValueError("无法解析页面数据, 抖音接口可能已变更")
+        raise _EmptySharePage("无法解析页面数据")
 
     # 提取标题/作者
     meta = _VideoMeta()
@@ -303,7 +307,7 @@ def parse_douyin(text: str) -> Union[ParseResult, AlbumResult]:
         image_urls = _get_album_image_urls(data)
         if image_urls:
             return AlbumResult(aweme_id, title, author, url, image_urls)
-        raise ValueError("未能从页面提取图集图片")
+        raise _EmptySharePage("分享页未返回图集图片")
 
     # 视频
     video_id = meta.video_id
@@ -314,11 +318,27 @@ def parse_douyin(text: str) -> Union[ParseResult, AlbumResult]:
                 video_id = m.group(1)
                 break
     if not video_id:
-        raise ValueError("未能从页面找到视频地址")
+        raise _EmptySharePage("分享页未返回视频地址")
 
     template = next((u for u in meta.play_urls if "video_id=" in u), None)
     video_url = build_play_url(video_id, "default", template)
     return ParseResult(aweme_id, title, author, video_url, url)
+
+
+def parse_douyin(text: str, retries: int = 3) -> Union[ParseResult, AlbumResult]:
+    """解析抖音分享链接, 返回视频或图集信息。
+
+    分享页偶尔只返回壳页面（没有 videoInfoRes），重试通常即可拿到完整数据。
+    """
+    last: Optional[Exception] = None
+    for attempt in range(max(1, retries)):
+        try:
+            return _parse_once(text)
+        except _EmptySharePage as e:
+            last = e
+            if attempt + 1 < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise ValueError(f"分享页多次未返回数据（已重试 {retries} 次），请稍后再试") from last
 
 
 def sanitize_filename(name: str, max_len: int = 80) -> str:
